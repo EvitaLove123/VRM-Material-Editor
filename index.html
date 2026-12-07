@@ -22,6 +22,9 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 .status{padding:10px 13px;border-radius:10px;background:#f3f6fb;color:#5d6b80;font-size:12px;margin:12px 0}.status.error{background:#fff0f1;color:var(--danger)}.status.ok{background:#eef9f2;color:#267a49}
 .material-list{display:flex;flex-wrap:wrap;gap:7px}.mat-chip{padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;color:#536176;font-size:12px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis}.mat-chip.active{background:var(--blue2);border-color:#aebff5;color:#3456b4;font-weight:700}
 .small{font-size:11px;color:var(--muted)}.section-title{font-weight:800;margin-bottom:8px}.actions{display:flex;gap:8px;flex-wrap:wrap}.footer{max-width:1180px;margin:0 auto 24px;padding:0 14px;color:var(--muted);font-size:11px}
+.texture-preview{min-height:130px;margin:8px 0 12px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#f8faff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px}
+.texture-preview img{display:block;max-width:100%;max-height:220px;object-fit:contain;image-rendering:auto}.texture-preview img[hidden]{display:none}
+#meshList{max-height:190px;overflow:auto}.mesh-chip{padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:#fff;color:#536176;font-size:11px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis}.mesh-chip.active{background:var(--blue2);border-color:#aebff5;color:#3456b4;font-weight:700}
 @media(max-width:820px){main{grid-template-columns:1fr;margin-top:12px}.viewer{height:390px}header{padding:14px}.brand{font-size:16px}}
 </style>
 <script type="importmap">
@@ -35,6 +38,12 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <h2>Model Preview</h2>
 <div class="viewer" id="viewer"><canvas id="view"></canvas><div class="drop"><div><strong>Open a VRM model</strong>Choose a .vrm file to preview and edit materials<br><span class="small">Your model stays in this browser; it is not uploaded.</span></div></div></div>
 <div class="toolbar"><label class="filebtn"><input id="modelFile" type="file" accept=".vrm,model/gltf-binary">Open VRM</label><button id="convertAllUnlit" disabled>✦ Convert ALL Meshes → Unlit</button><button id="resetView" class="secondary" disabled>Reset view</button><button id="export" disabled>Export VRM</button></div>
+<div class="section" style="border-top:1px solid var(--line)">
+ <div class="section-title">Mesh Isolation</div>
+ <div class="actions"><button id="showOnlyMesh" class="secondary" disabled>Show Only Selected Mesh</button><button id="showAllMeshes" class="ghost" disabled>Show All Meshes</button></div>
+ <div id="meshList" class="material-list" style="margin-top:10px"><span class="small">Load a model to list its meshes.</span></div>
+ <div class="small" style="margin-top:8px">Select a mesh to inspect its material. Use Show Only Selected Mesh to hide the other meshes temporarily.</div>
+</div>
 </section>
 <div class="right">
 <section class="panel"><h2>Materials</h2><div class="section"><div id="materials" class="material-list"><span class="small">Load a model to see its materials.</span></div><div id="status" class="status">Ready. Select a VRM file to begin.</div></div></section>
@@ -48,7 +57,10 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <div class="row"><label>Color</label><input id="color" type="color" value="#ffffff"><input id="hex" type="text" value="FFFFFF" maxlength="7" aria-label="HEX color"></div>
 <div class="row"><label>Alpha</label><input id="alpha" type="range" min="0" max="1" step=".01" value="1"><span id="alphaVal" class="small">1.00</span></div>
 <div class="row"><label>Texture</label><span id="textureName" class="small">No texture</span></div>
-<div class="actions"><label class="filebtn secondary">Add / Replace Texture<input id="textureFile" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="removeTexture" class="danger" disabled>Remove texture</button></div>
+<div class="texture-preview"><img id="texturePreviewImage" alt="Selected material texture preview" hidden><div id="texturePreviewEmpty" class="small">No texture preview</div><div id="texturePreviewInfo" class="small"></div></div>
+<div class="row"><label>Texture library</label><select id="texturePicker" disabled><option value="">No textures</option></select></div>
+<div class="actions"><button id="assignTexture" class="secondary" disabled>Assign to Material</button><button id="flipAllTextures" class="secondary" disabled>Flip Y All Textures</button></div>
+<div class="actions" style="margin-top:8px"><label class="filebtn secondary">Add / Replace Texture<input id="textureFile" type="file" accept="image/png,image/jpeg,image/webp"></label><button id="removeTexture" class="danger" disabled>Remove texture</button></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:15px 0">
 <div class="section-title">Surface</div>
 <div class="row"><label>Alpha mode</label><select id="alphaMode"><option>OPAQUE</option><option>MASK</option><option>BLEND</option></select></div>
@@ -98,6 +110,7 @@ controls.target.set(0,1,0); controls.enableDamping = true;
 scene.add(new THREE.HemisphereLight(0xffffff,0x9aa8bd,2));
 const key = new THREE.DirectionalLight(0xffffff,2.2); key.position.set(1,2,3); scene.add(key);
 let currentVrm=null, currentGltf=null, currentFileName='model.vrm', glbState=null, materials=[], selected=0, materialDeps=[];
+let meshObjects=[], selectedMesh=-1, texturePreviewUrl=null, selectedTexture=-1;
 const clock = new THREE.Clock();
 let renderFrame=0;
 const LOW_POWER=true;
@@ -130,6 +143,109 @@ function renderMaterialButtons(){
  const root=$('materials');root.innerHTML='';
  materials.forEach((m,i)=>{const b=document.createElement('button');b.className='mat-chip'+(i===selected?' active':'');b.textContent=(i+1)+'. '+(m.name||'Material '+(i+1));b.onclick=()=>{selected=i;renderMaterialButtons();loadControls();};root.appendChild(b);});
 }
+function collectMeshes(){
+ meshObjects=[];
+ if(currentGltf?.scene)currentGltf.scene.traverse(o=>{if(o.isMesh)meshObjects.push({object:o,name:o.name||('Mesh '+(meshObjects.length+1))});});
+ selectedMesh=meshObjects.length?0:-1;
+ renderMeshButtons();
+ $('showOnlyMesh').disabled=!meshObjects.length;$('showAllMeshes').disabled=!meshObjects.length;
+}
+function renderMeshButtons(){
+ const root=$('meshList');root.innerHTML='';
+ meshObjects.forEach((entry,i)=>{const b=document.createElement('button');b.className='mesh-chip'+(i===selectedMesh?' active':'');b.textContent=(i+1)+'. '+entry.name;b.title=entry.name;b.onclick=()=>{selectedMesh=i;renderMeshButtons();selectMeshMaterial(entry.object);};root.appendChild(b);});
+}
+function selectMeshMaterial(object){
+ const mats=Array.isArray(object.material)?object.material:[object.material];
+ const idx=mats.map(m=>materialDeps.indexOf(m)).find(i=>i>=0);
+ if(idx>=0&&idx<materials.length){selected=idx;renderMaterialButtons();loadControls();setStatus('Selected mesh: '+(object.name||'Mesh')+' · Material: '+(materials[idx].name||('Material '+(idx+1))),'ok');}
+ else setStatus('Selected mesh has no material slot in the editor list.','');
+}
+$('showOnlyMesh').onclick=()=>{
+ if(selectedMesh<0||!meshObjects[selectedMesh])return;
+ const chosen=meshObjects[selectedMesh].object;
+ meshObjects.forEach(entry=>entry.object.visible=entry.object===chosen);
+ setStatus('Showing only '+(chosen.name||'selected mesh')+'. Use Show All Meshes to restore the model.','ok');
+};
+$('showAllMeshes').onclick=()=>{meshObjects.forEach(entry=>entry.object.visible=true);setStatus('All meshes are visible.','ok');};
+
+function getImageBytes(image){
+ if(!image||!Number.isInteger(image.bufferView))return null;
+ const view=glbState.json.bufferViews?.[image.bufferView];if(!view)return null;
+ const start=view.byteOffset||0;return glbState.bin.slice(start,start+view.byteLength);
+}
+function imageForTexture(index){
+ const tex=glbState?.json.textures?.[index];if(!tex)return null;
+ return glbState.json.images?.[tex.source]||null;
+}
+function showTextureImage(image){
+ const img=$('texturePreviewImage'),empty=$('texturePreviewEmpty'),info=$('texturePreviewInfo');
+ if(texturePreviewUrl){URL.revokeObjectURL(texturePreviewUrl);texturePreviewUrl=null;}
+ if(!image){img.hidden=true;img.removeAttribute('src');empty.hidden=false;empty.textContent='No texture preview';info.textContent='';return;}
+ let url=image.uri||'';
+ const bytes=getImageBytes(image);
+ if(bytes){const blob=new Blob([bytes],{type:image.mimeType||'image/png'});texturePreviewUrl=URL.createObjectURL(blob);url=texturePreviewUrl;}
+ if(!url){img.hidden=true;empty.hidden=false;empty.textContent='Texture preview unavailable for this image format.';info.textContent=image.name||'';return;}
+ img.onload=()=>{empty.hidden=true;img.hidden=false;info.textContent=(image.name||'Texture')+' · '+img.naturalWidth+' × '+img.naturalHeight;};
+ img.onerror=()=>{img.hidden=true;empty.hidden=false;empty.textContent='Could not display this texture.';};
+ img.src=url;
+}
+function renderTexturePreview(){
+ const m=getMat();const idx=getTextureIndex(m);
+ $('textureName').textContent=Number.isInteger(idx)?(imageForTexture(idx)?.name||('Texture '+(idx+1))):'No texture';
+ $('removeTexture').disabled=!Number.isInteger(idx);
+ const picker=$('texturePicker');
+ if(Number.isInteger(idx)&&picker.querySelector('option[value="'+idx+'"]'))picker.value=String(idx);
+ showTextureImage(Number.isInteger(idx)?imageForTexture(idx):null);
+}
+function loadTexturePicker(){
+ const picker=$('texturePicker');picker.innerHTML='';
+ const textures=glbState?.json.textures||[];
+ textures.forEach((t,i)=>{const im=glbState.json.images?.[t.source];const opt=document.createElement('option');opt.value=String(i);opt.textContent=(i+1)+'. '+(im?.name||('Texture '+(i+1)));picker.appendChild(opt);});
+ picker.disabled=!textures.length;$('assignTexture').disabled=!textures.length;
+ $('flipAllTextures').disabled=!(glbState?.json.images?.length);
+ selectedTexture=textures.length?0:-1;
+ if(selectedTexture>=0){picker.value='0';showTextureImage(imageForTexture(0));}
+}
+$('texturePicker').addEventListener('change',()=>{
+ selectedTexture=Number($('texturePicker').value);
+ showTextureImage(imageForTexture(selectedTexture));
+});
+$('assignTexture').onclick=()=>{
+ if(selectedTexture<0||!getMat())return;
+ const m=getMat();m.pbrMetallicRoughness=m.pbrMetallicRoughness||{};m.pbrMetallicRoughness.baseColorTexture={index:selectedTexture,texCoord:0};
+ refreshPreview().then(()=>{loadControls();setStatus('Selected texture assigned to '+(m.name||'material')+'.','ok');}).catch(e=>setStatus('Could not refresh preview: '+e.message,'error'));
+};
+async function flipAllEmbeddedTexturesY(){
+ const images=glbState?.json.images||[];let flipped=0,skipped=0;
+ for(const image of images){
+  const bytes=getImageBytes(image);
+  if(!bytes){skipped++;continue;}
+  const blob=new Blob([bytes],{type:image.mimeType||'image/png'});
+  let bitmap;
+  try{bitmap=await createImageBitmap(blob);}catch(e){skipped++;continue;}
+  const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
+  const ctx=canvas.getContext('2d');ctx.translate(0,canvas.height);ctx.scale(1,-1);ctx.drawImage(bitmap,0,0);bitmap.close?.();
+  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  if(!png){skipped++;continue;}
+  const data=new Uint8Array(await png.arrayBuffer());const state=glbState;
+  const pad=(4-state.bin.length%4)%4,offset=state.bin.length;
+  const combined=new Uint8Array(offset+pad+data.length);combined.set(state.bin);combined.set(data,offset+pad);state.bin=combined;
+  state.json.bufferViews=state.json.bufferViews||[];const view=state.json.bufferViews.length;
+  state.json.bufferViews.push({buffer:0,byteOffset:offset+pad,byteLength:data.length});
+  image.bufferView=view;delete image.uri;image.mimeType='image/png';flipped++;
+ }
+ if(glbState.json.buffers?.[0])glbState.json.buffers[0].byteLength=glbState.bin.length;
+ await refreshPreview();loadTexturePicker();loadControls();
+ setStatus('Flip Y complete: '+flipped+' embedded texture image(s) flipped.'+(skipped?' '+skipped+' image(s) skipped because they were not embedded or could not be decoded.':''),'ok');
+}
+$('flipAllTextures').onclick=async()=>{
+ if(!glbState)return;
+ $('flipAllTextures').disabled=true;
+ try{setStatus('Flipping all embedded texture images vertically…');await flipAllEmbeddedTexturesY();}
+ catch(e){console.error(e);setStatus('Texture flip failed: '+e.message,'error');}
+ finally{$('flipAllTextures').disabled=false;}
+};
+
 function hexFromFactor(f){return '#'+(f||[1,1,1]).slice(0,3).map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0')).join('');}
 function hexToFactor(hex){const n=hex.replace('#','');return [0,2,4].map(i=>parseInt(n.slice(i,i+2),16)/255);}
 function loadControls(){
@@ -144,6 +260,7 @@ function loadControls(){
  const mt=vrmProp.textureProperties?._SphereAdd;$('matcapName').textContent=Number.isInteger(mt)?'Texture '+(mt+1):'No Matcap';$('removeMatcap').disabled=!Number.isInteger(mt);$('matcapIntensity').value=vrmProp.floatProperties?._SphereAddAmount??1;$('matcapVal').textContent=Number($('matcapIntensity').value).toFixed(2);
  $('shadeColor').value=hexFromFactor(ext.shadeColorFactor||[.5,.5,.5]);$('shift').value=ext.shadingShiftFactor??0;$('toony').value=ext.shadingToonyFactor??.9;$('shiftVal').textContent=Number($('shift').value).toFixed(2);$('toonyVal').textContent=Number($('toony').value).toFixed(2);
  $('shader').value=m.extensions?.VRMC_materials_mtoon?'mtoon':m.extensions?.KHR_materials_unlit?'unlit':'standard';
+ renderTexturePreview();
 }
 function syncPreview(){
  if(!materialDeps[selected])return;const mat=materialDeps[selected],m=getMat(),p=m.pbrMetallicRoughness||{};
@@ -163,7 +280,7 @@ async function refreshPreview(){
   currentGltf=gltf;currentVrm=gltf.userData.vrm||null;scene.add(gltf.scene);materialDeps=await gltf.parser.getDependencies('material');
   $('viewer').classList.add('loaded');$('export').disabled=false;$('apply').disabled=false;$('applyShader').disabled=false;$('convertAllUnlit').disabled=false;$('resetView').disabled=false;
   const box=new THREE.Box3().setFromObject(gltf.scene);const size=box.getSize(new THREE.Vector3());const center=box.getCenter(new THREE.Vector3());controls.target.copy(center);const max=Math.max(size.x,size.y,size.z)||2;camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);camera.near=max/100;camera.far=max*100;camera.updateProjectionMatrix();controls.update();
-  renderMaterialButtons();loadControls();syncPreview();URL.revokeObjectURL(url);
+  renderMaterialButtons();collectMeshes();loadTexturePicker();loadControls();syncPreview();URL.revokeObjectURL(url);
  }catch(e){URL.revokeObjectURL(url);throw e;}
 }
 $('modelFile').addEventListener('change',async e=>{
@@ -280,6 +397,7 @@ $('applyShader').onclick=()=>{
 };
 $('export').onclick=()=>{try{const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=currentFileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);setStatus('Exported '+currentFileName+'. Test it in your target app.','ok');}catch(e){setStatus('Export failed: '+e.message,'error');}};
 $('resetView').onclick=()=>{if(!currentGltf)return;const box=new THREE.Box3().setFromObject(currentGltf.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),max=Math.max(size.x,size.y,size.z)||2;controls.target.copy(center);camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);controls.update();};
+
 </script>
 </body>
 </html>
