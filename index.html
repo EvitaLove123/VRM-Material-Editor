@@ -38,15 +38,10 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <h2>Model Preview</h2>
 <div class="viewer" id="viewer"><canvas id="view"></canvas><div class="drop"><div><strong>Open a VRM model</strong>Choose a .vrm file to preview and edit materials<br><span class="small">Your model stays in this browser; it is not uploaded.</span></div></div></div>
 <div class="toolbar"><label class="filebtn"><input id="modelFile" type="file" accept=".vrm,model/gltf-binary">Open VRM</label><button id="convertAllUnlit" disabled>✦ Convert ALL Meshes → Unlit</button><button id="resetView" class="secondary" disabled>Reset view</button><button id="export" disabled>Export VRM</button></div>
-<div class="section" style="border-top:1px solid var(--line)">
- <div class="section-title">Mesh Isolation</div>
- <div class="actions"><button id="showOnlyMesh" class="secondary" disabled>Show Only Selected Mesh</button><button id="showAllMeshes" class="ghost" disabled>Show All Meshes</button></div>
- <div id="meshList" class="material-list" style="margin-top:10px"><span class="small">Load a model to list its meshes.</span></div>
- <div class="small" style="margin-top:8px">Select a mesh to inspect its material. Use Show Only Selected Mesh to hide the other meshes temporarily.</div>
-</div>
+
 </section>
 <div class="right">
-<section class="panel"><h2>Materials</h2><div class="section"><div id="materials" class="material-list"><span class="small">Load a model to see its materials.</span></div><div id="status" class="status">Ready. Select a VRM file to begin.</div></div></section>
+<section class="panel"><h2>Materials</h2><div class="section"><div id="materials" class="material-list"><span class="small">Load a model to see its materials.</span></div><div class="actions" style="margin-top:10px"><button id="showOnlyMaterial" class="secondary" disabled>Show Only Selected Material</button><button id="showAllMaterials" class="ghost" disabled>Show All Materials</button></div><div class="small" style="margin-top:7px">Isolates every mesh that uses the selected material. Other materials remain hidden until restored.</div><div id="status" class="status">Ready. Select a VRM file to begin.</div></div></section>
 <section class="panel"><h2>Material Editor</h2><div class="section">
 <div class="section-title">Shader / Material Type</div>
 <div class="row"><label>Material mode</label><select id="shader"><option value="standard">Standard (PBR)</option><option value="unlit">Unlit · KHR_materials_unlit</option><option value="mtoon">MToon</option></select></div>
@@ -110,7 +105,7 @@ controls.target.set(0,1,0); controls.enableDamping = true;
 scene.add(new THREE.HemisphereLight(0xffffff,0x9aa8bd,2));
 const key = new THREE.DirectionalLight(0xffffff,2.2); key.position.set(1,2,3); scene.add(key);
 let currentVrm=null, currentGltf=null, currentFileName='model.vrm', glbState=null, materials=[], selected=0, materialDeps=[];
-let meshObjects=[], selectedMesh=-1, texturePreviewUrl=null, selectedTexture=-1;
+let meshObjects=[], texturePreviewUrl=null, selectedTexture=-1, visibilitySnapshot=new Map();
 const clock = new THREE.Clock();
 let renderFrame=0;
 const LOW_POWER=true;
@@ -145,28 +140,26 @@ function renderMaterialButtons(){
 }
 function collectMeshes(){
  meshObjects=[];
- if(currentGltf?.scene)currentGltf.scene.traverse(o=>{if(o.isMesh)meshObjects.push({object:o,name:o.name||('Mesh '+(meshObjects.length+1))});});
- selectedMesh=meshObjects.length?0:-1;
- renderMeshButtons();
- $('showOnlyMesh').disabled=!meshObjects.length;$('showAllMeshes').disabled=!meshObjects.length;
+ if(currentGltf?.scene)currentGltf.scene.traverse(o=>{if(o.isMesh)meshObjects.push(o);});
+ $('showOnlyMaterial').disabled=!meshObjects.length;$('showAllMaterials').disabled=!meshObjects.length;
 }
-function renderMeshButtons(){
- const root=$('meshList');root.innerHTML='';
- meshObjects.forEach((entry,i)=>{const b=document.createElement('button');b.className='mesh-chip'+(i===selectedMesh?' active':'');b.textContent=(i+1)+'. '+entry.name;b.title=entry.name;b.onclick=()=>{selectedMesh=i;renderMeshButtons();selectMeshMaterial(entry.object);};root.appendChild(b);});
+function restoreMaterialVisibility(){
+ if(visibilitySnapshot.size){for(const [object,visible] of visibilitySnapshot)object.visible=visible;}
+ visibilitySnapshot.clear();
 }
-function selectMeshMaterial(object){
- const mats=Array.isArray(object.material)?object.material:[object.material];
- const idx=mats.map(m=>materialDeps.indexOf(m)).find(i=>i>=0);
- if(idx>=0&&idx<materials.length){selected=idx;renderMaterialButtons();loadControls();setStatus('Selected mesh: '+(object.name||'Mesh')+' · Material: '+(materials[idx].name||('Material '+(idx+1))),'ok');}
- else setStatus('Selected mesh has no material slot in the editor list.','');
+function showOnlySelectedMaterial(){
+ const target=materialDeps[selected];if(!target)return;
+ if(!visibilitySnapshot.size)meshObjects.forEach(object=>visibilitySnapshot.set(object,object.visible));
+ let matches=0;
+ meshObjects.forEach(object=>{
+  const list=Array.isArray(object.material)?object.material:[object.material];
+  const visible=list.includes(target);
+  object.visible=visible;if(visible)matches++;
+ });
+ setStatus(matches?'Showing meshes that use '+(materials[selected]?.name||('Material '+(selected+1)))+'.':'No mesh uses the selected material.','ok');
 }
-$('showOnlyMesh').onclick=()=>{
- if(selectedMesh<0||!meshObjects[selectedMesh])return;
- const chosen=meshObjects[selectedMesh].object;
- meshObjects.forEach(entry=>entry.object.visible=entry.object===chosen);
- setStatus('Showing only '+(chosen.name||'selected mesh')+'. Use Show All Meshes to restore the model.','ok');
-};
-$('showAllMeshes').onclick=()=>{meshObjects.forEach(entry=>entry.object.visible=true);setStatus('All meshes are visible.','ok');};
+$('showOnlyMaterial').onclick=showOnlySelectedMaterial;
+$('showAllMaterials').onclick=()=>{restoreMaterialVisibility();setStatus('All materials and meshes restored.','ok');};
 
 function getImageBytes(image){
  if(!image||!Number.isInteger(image.bufferView))return null;
@@ -215,35 +208,56 @@ $('assignTexture').onclick=()=>{
  const m=getMat();m.pbrMetallicRoughness=m.pbrMetallicRoughness||{};m.pbrMetallicRoughness.baseColorTexture={index:selectedTexture,texCoord:0};
  refreshPreview().then(()=>{loadControls();setStatus('Selected texture assigned to '+(m.name||'material')+'.','ok');}).catch(e=>setStatus('Could not refresh preview: '+e.message,'error'));
 };
+async function decodeImageBlob(blob){
+ if(typeof createImageBitmap==='function'){
+  try{return await createImageBitmap(blob);}catch(e){}
+ }
+ return await new Promise((resolve,reject)=>{
+  const url=URL.createObjectURL(blob),img=new Image();
+  img.onload=()=>{URL.revokeObjectURL(url);resolve(img);};
+  img.onerror=()=>{URL.revokeObjectURL(url);reject(new Error('Image decode failed'));};
+  img.src=url;
+ });
+}
 async function flipAllEmbeddedTexturesY(){
- const images=glbState?.json.images||[];let flipped=0,skipped=0;
+ const state=glbState,images=state?.json.images||[];let flipped=0,skipped=0;
+ if(!state||!images.length)throw Error('No embedded texture images were found.');
  for(const image of images){
   const bytes=getImageBytes(image);
   if(!bytes){skipped++;continue;}
-  const blob=new Blob([bytes],{type:image.mimeType||'image/png'});
   let bitmap;
-  try{bitmap=await createImageBitmap(blob);}catch(e){skipped++;continue;}
-  const canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;
-  const ctx=canvas.getContext('2d');ctx.translate(0,canvas.height);ctx.scale(1,-1);ctx.drawImage(bitmap,0,0);bitmap.close?.();
-  const png=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
-  if(!png){skipped++;continue;}
-  const data=new Uint8Array(await png.arrayBuffer());const state=glbState;
-  const pad=(4-state.bin.length%4)%4,offset=state.bin.length;
-  const combined=new Uint8Array(offset+pad+data.length);combined.set(state.bin);combined.set(data,offset+pad);state.bin=combined;
-  state.json.bufferViews=state.json.bufferViews||[];const view=state.json.bufferViews.length;
-  state.json.bufferViews.push({buffer:0,byteOffset:offset+pad,byteLength:data.length});
-  image.bufferView=view;delete image.uri;image.mimeType='image/png';flipped++;
+  try{
+   const blob=new Blob([bytes],{type:image.mimeType||'image/png'});
+   bitmap=await decodeImageBlob(blob);
+   const width=bitmap.width||bitmap.naturalWidth,height=bitmap.height||bitmap.naturalHeight;
+   if(!width||!height)throw new Error('Invalid image dimensions');
+   const workCanvas=document.createElement('canvas');workCanvas.width=width;workCanvas.height=height;
+   const ctx=workCanvas.getContext('2d',{willReadFrequently:false});if(!ctx)throw new Error('Canvas unavailable');
+   ctx.translate(0,height);ctx.scale(1,-1);ctx.drawImage(bitmap,0,0,width,height);
+   const png=await new Promise(resolve=>workCanvas.toBlob(resolve,'image/png'));
+   if(!png)throw new Error('PNG encoding failed');
+   const data=new Uint8Array(await png.arrayBuffer());
+   const pad=(4-state.bin.length%4)%4,offset=state.bin.length;
+   const combined=new Uint8Array(offset+pad+data.length);combined.set(state.bin);combined.set(data,offset+pad);state.bin=combined;
+   state.json.bufferViews=state.json.bufferViews||[];
+   const view=state.json.bufferViews.length;
+   state.json.bufferViews.push({buffer:0,byteOffset:offset+pad,byteLength:data.length});
+   image.bufferView=view;delete image.uri;image.mimeType='image/png';
+   flipped++;
+  }catch(error){console.warn('Could not flip image:',image.name||image.uri||'unnamed',error);skipped++;}
+  finally{bitmap?.close?.();}
  }
- if(glbState.json.buffers?.[0])glbState.json.buffers[0].byteLength=glbState.bin.length;
- await refreshPreview();loadTexturePicker();loadControls();
- setStatus('Flip Y complete: '+flipped+' embedded texture image(s) flipped.'+(skipped?' '+skipped+' image(s) skipped because they were not embedded or could not be decoded.':''),'ok');
+ if(state.json.buffers?.[0])state.json.buffers[0].byteLength=state.bin.length;
+ if(!flipped)throw Error('No embedded images could be flipped. External images are not supported by this operation.');
+ await refreshPreview();
+ setStatus('Flip Y complete: '+flipped+' image(s) flipped.'+(skipped?' '+skipped+' image(s) skipped.':''),'ok');
 }
 $('flipAllTextures').onclick=async()=>{
  if(!glbState)return;
  $('flipAllTextures').disabled=true;
  try{setStatus('Flipping all embedded texture images vertically…');await flipAllEmbeddedTexturesY();}
  catch(e){console.error(e);setStatus('Texture flip failed: '+e.message,'error');}
- finally{$('flipAllTextures').disabled=false;}
+ finally{$('flipAllTextures').disabled=!(glbState?.json.images?.length);}
 };
 
 function hexFromFactor(f){return '#'+(f||[1,1,1]).slice(0,3).map(v=>Math.round(Math.max(0,Math.min(1,v))*255).toString(16).padStart(2,'0')).join('');}
@@ -275,7 +289,7 @@ async function refreshPreview(){
  const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);
  const loader=new GLTFLoader();loader.register(parser=>new VRMLoaderPlugin(parser,{mtoonMaterialPlugin:new MToonMaterialLoaderPlugin(parser)}));
  try{
-  const gltf=await loader.loadAsync(url);if(currentVrm)scene.remove(currentVrm.scene);else if(currentGltf)scene.remove(currentGltf.scene);
+  const gltf=await loader.loadAsync(url);restoreMaterialVisibility();if(currentVrm)scene.remove(currentVrm.scene);else if(currentGltf)scene.remove(currentGltf.scene);
  if(currentGltf?.scene){currentGltf.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
   currentGltf=gltf;currentVrm=gltf.userData.vrm||null;scene.add(gltf.scene);materialDeps=await gltf.parser.getDependencies('material');
   $('viewer').classList.add('loaded');$('export').disabled=false;$('apply').disabled=false;$('applyShader').disabled=false;$('convertAllUnlit').disabled=false;$('resetView').disabled=false;
