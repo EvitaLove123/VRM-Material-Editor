@@ -32,7 +32,7 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 </script>
 </head>
 <body>
-<header><div><div class="brand">✦ Aster <span>VRM Material Editor</span></div><div class="sub">Browser-based · VRM 0.x only · Android friendly</div></div><div class="small">v0.3 · Emi / Mask / Matcap / Low-Lag</div></header>
+<header><div><div class="brand">✦ Aster <span>VRM Material Editor</span></div><div class="sub">Browser-based · VRM 0.x / 1.0 · Android friendly</div></div><div class="small">v0.3 · Emi / Mask / Matcap / Low-Lag</div></header>
 <main>
 <section class="panel">
 <h2>Model Preview</h2>
@@ -46,7 +46,7 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <div class="section-title">Shader / Material Type</div>
 <div class="row"><label>Material mode</label><select id="shader"><option value="standard">Standard (PBR)</option><option value="unlit">Unlit · KHR_materials_unlit</option><option value="mtoon">MToon</option></select></div>
 <div class="actions"><button id="applyShader" class="secondary" disabled>Apply to selected</button></div><div class="small" id="convertSummary">Use the prominent Convert ALL Meshes → Unlit button below the model preview to convert every mesh material at once.</div>
-<div class="small">VRM 0.x only. Unlit conversion updates glTF and VRM 0.x materialProperties without adding fake UniVRM metadata.</div>
+<div class="small">VRM 0.x / 1.0 supported. Material edits update standard glTF properties and the matching VRM material extension.</div>
 <hr style="border:0;border-top:1px solid var(--line);margin:15px 0">
 <div class="section-title">Base Color</div>
 <div class="row"><label>Color</label><input id="color" type="color" value="#ffffff"><input id="hex" type="text" value="FFFFFF" maxlength="7" aria-label="HEX color"></div>
@@ -62,7 +62,7 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <div class="row" id="cutoffRow"><label>Alpha cutoff</label><input id="cutoff" type="number" min="0" max="1" step=".01" value=".5"></div>
 <div class="row"><label>Double-sided</label><input id="doubleSided" type="checkbox"></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:15px 0">
-<div class="section-title">MToon Shading · VRM 0.x</div>
+<div class="section-title">MToon Shading</div>
 <div class="row"><label>Shade color</label><input id="shadeColor" type="color" value="#808080"></div>
 <div class="row"><label>Shading shift</label><input id="shift" type="range" min="-1" max="1" step=".01" value="0"><span id="shiftVal" class="small">0.00</span></div>
 <div class="row"><label>Shading toony</label><input id="toony" type="range" min="0" max="1" step=".01" value=".9"><span id="toonyVal" class="small">0.90</span></div>
@@ -299,7 +299,7 @@ async function refreshPreview(){
 }
 $('modelFile').addEventListener('change',async e=>{
  const f=e.target.files?.[0];if(!f)return;setStatus('Loading model…');
- try{const state=parseGlb(await f.arrayBuffer());const version=detectVersion(state.json);if(version!=='0.x')throw Error('This editor supports VRM 0.x only. VRM 1.0 files are not accepted.');glbState=state;materials=state.json.materials||[];selected=0;currentFileName=f.name.replace(/\.vrm$/i,'')+'_edited.vrm';await refreshPreview();setStatus('Loaded '+f.name+' · VRM '+version+' · '+materials.length+' materials','ok');}
+ try{const state=parseGlb(await f.arrayBuffer());const version=detectVersion(state.json);if(version==='Unknown')throw Error('This file does not contain a recognized VRM 0.x or VRM 1.0 extension.');glbState=state;materials=state.json.materials||[];selected=0;currentFileName=f.name.replace(/\.vrm$/i,'')+'_edited.vrm';await refreshPreview();setStatus('Loaded '+f.name+' · VRM '+version+' · '+materials.length+' materials','ok');}
  catch(err){console.error(err);setStatus(err.message||'Could not load this VRM.','error');}
 });
 $('color').addEventListener('input',()=>{$('hex').value=$('color').value.slice(1).toUpperCase();});
@@ -316,7 +316,7 @@ async function appendImage(file){
  state.json.textures=state.json.textures||[];const tex=state.json.textures.length;state.json.textures.push({sampler,source:image});
  state.json.buffers[0].byteLength=state.bin.length;return tex;
 }
-async function attachTexture(file,slot){const index=await appendImage(file);const m=getMat();if(slot==='emission'){m.emissiveTexture={index,texCoord:0};m.emissiveFactor=[1,1,1];}else if(slot==='matcap'){const vrm=glbState.json.extensions?.VRM;if(!vrm)throw Error('VRM extension missing.');vrm.materialProperties=vrm.materialProperties||[];while(vrm.materialProperties.length<materials.length)vrm.materialProperties.push({name:materials[vrm.materialProperties.length].name||'Material',shader:'VRM/MToon',renderQueue:2000,floatProperties:{},vectorProperties:{},textureProperties:{}});const prop=vrm.materialProperties[selected];prop.shader='VRM/MToon';prop.textureProperties=prop.textureProperties||{};prop.textureProperties._SphereAdd=index;prop.floatProperties=prop.floatProperties||{};prop.floatProperties._SphereAddAmount=Number($('matcapIntensity').value);}await refreshPreview();}
+async function attachTexture(file,slot){const index=await appendImage(file);const m=getMat();if(slot==='emission'){m.emissiveTexture={index,texCoord:0};m.emissiveFactor=[1,1,1];}else if(slot==='matcap'){if(detectVersion(glbState.json)!=='0.x')throw Error('Matcap Sphere Add is available only for VRM 0.x.');const vrm=glbState.json.extensions?.VRM;if(!vrm)throw Error('VRM extension missing.');vrm.materialProperties=vrm.materialProperties||[];while(vrm.materialProperties.length<materials.length)vrm.materialProperties.push({name:materials[vrm.materialProperties.length].name||'Material',shader:'VRM/MToon',renderQueue:2000,floatProperties:{},vectorProperties:{},textureProperties:{}});const prop=vrm.materialProperties[selected];prop.shader='VRM/MToon';prop.textureProperties=prop.textureProperties||{};prop.textureProperties._SphereAdd=index;prop.floatProperties=prop.floatProperties||{};prop.floatProperties._SphereAddAmount=Number($('matcapIntensity').value);}await refreshPreview();}
 $('emissionFile').addEventListener('change',async e=>{const f=e.target.files?.[0];if(f&&getMat())try{await attachTexture(f,'emission');loadControls();setStatus('Emission texture assigned.','ok');}catch(err){setStatus(err.message,'error');}e.target.value='';});
 $('matcapFile').addEventListener('change',async e=>{const f=e.target.files?.[0];if(f&&getMat())try{await attachTexture(f,'matcap');loadControls();setStatus('Matcap assigned to VRM 0.x MToon Sphere Add.','ok');}catch(err){setStatus(err.message,'error');}e.target.value='';});
 $('emissionIntensity').addEventListener('input',()=>{$('emissionVal').textContent=Number($('emissionIntensity').value).toFixed(2);});
@@ -363,7 +363,8 @@ function ensureVrm0MaterialProperty(index,material){
  return prop;
 }
 function convertAllMeshMaterialsToUnlit(){
- if(!glbState||detectVersion(glbState.json)!=='0.x')return;
+ if(!glbState||detectVersion(glbState.json)==='Unknown')return;
+ const version=detectVersion(glbState.json);
  const j=glbState.json, used=new Set();
  for(const mesh of (j.meshes||[])){
   for(const primitive of (mesh.primitives||[])){
@@ -381,33 +382,54 @@ function convertAllMeshMaterialsToUnlit(){
   m.extensions=m.extensions||{};
   m.extensions.KHR_materials_unlit={};
   delete m.extensions.VRMC_materials_mtoon;
-  ensureVrm0MaterialProperty(i,m);
+  if(version==='0.x')ensureVrm0MaterialProperty(i,m);
  }
- const ext=j.extensions.VRM;
- if(ext&&Array.isArray(ext.materialProperties)){
+ const ext=j.extensions?.VRM;
+ if(version==='0.x'&&ext&&Array.isArray(ext.materialProperties)){
   // Keep a VRM 0.x property entry aligned with each glTF material.
   while(ext.materialProperties.length<j.materials.length)ensureVrm0MaterialProperty(ext.materialProperties.length,j.materials[ext.materialProperties.length]);
  }
  refreshPreview().then(()=>{
   $('shader').value='unlit';
-  setStatus('Converted '+used.size+' material(s) across all mesh primitives to VRM 0.x Unlit. Textures, base colors and alpha settings were preserved.','ok');
+  setStatus('Converted '+used.size+' material(s) across all mesh primitives to Unlit. Textures, base colors and alpha settings were preserved.','ok');
  }).catch(e=>setStatus('Unlit conversion saved in memory, but preview refresh failed: '+e.message,'error'));
 }
 $('convertAllUnlit').onclick=convertAllMeshMaterialsToUnlit;
 $('applyShader').onclick=()=>{
- const m=getMat();if(!m)return;const mode=$('shader').value;m.extensions=m.extensions||{};
- if(mode==='unlit'){m.extensions.KHR_materials_unlit={};addExtUsed('KHR_materials_unlit');delete m.extensions.VRMC_materials_mtoon;ensureVrm0MaterialProperty(selected,m);}
- else if(mode==='standard'){delete m.extensions.KHR_materials_unlit;delete m.extensions.VRMC_materials_mtoon;const prop=glbState.json.extensions?.VRM?.materialProperties?.[selected];if(prop)prop.shader='Standard';}
- else if(mode==='mtoon'){
-  {
-   const j=glbState.json;const vrm=j.extensions?.VRM;if(!vrm)throw Error('VRM 0.x extension is missing.');
-   const list=vrm.materialProperties||(vrm.materialProperties=[]);while(list.length<materials.length)list.push({name:materials[list.length].name||'Material '+(list.length+1),shader:'VRM/MToon',renderQueue:2000,floatProperties:{_ShadeToony:.9,_ShadeShift:0},vectorProperties:{_Color:[1,1,1,1],_ShadeColor:[.5,.5,.5,1]},textureProperties:{}});
-   const prop=list[selected];prop.shader='VRM/MToon';prop.renderQueue=prop.renderQueue||2000;prop.floatProperties=prop.floatProperties||{};prop.vectorProperties=prop.vectorProperties||{};prop.textureProperties=prop.textureProperties||{};prop.floatProperties._ShadeToony=.9;prop.floatProperties._ShadeShift=0;prop.vectorProperties._Color=[...hexToFactor($('color').value),Number($('alpha').value)];prop.vectorProperties._ShadeColor=[...hexToFactor($('shadeColor').value),1];
-  }
+ const m=getMat();if(!m)return;
+ const mode=$('shader').value,version=detectVersion(glbState.json),j=glbState.json;
+ m.extensions=m.extensions||{};
+ if(mode==='unlit'){
+  m.extensions.KHR_materials_unlit={};addExtUsed('KHR_materials_unlit');
+  delete m.extensions.VRMC_materials_mtoon;
+  if(version==='0.x')ensureVrm0MaterialProperty(selected,m);
+ }else if(mode==='standard'){
   delete m.extensions.KHR_materials_unlit;
+  delete m.extensions.VRMC_materials_mtoon;
+  if(version==='0.x'){const prop=j.extensions?.VRM?.materialProperties?.[selected];if(prop)prop.shader='Standard';}
+ }else if(mode==='mtoon'){
+  delete m.extensions.KHR_materials_unlit;
+  if(version==='1.0'){
+   m.extensions.VRMC_materials_mtoon={
+    specVersion:'1.0',
+    shadeColorFactor:[...hexToFactor($('shadeColor').value),1],
+    shadingShiftFactor:Number($('shift').value),
+    shadingToonyFactor:Number($('toony').value)
+   };
+   addExtUsed('VRMC_materials_mtoon');
+  }else{
+   const vrm=j.extensions?.VRM;if(!vrm)throw Error('VRM 0.x extension is missing.');
+   const list=vrm.materialProperties||(vrm.materialProperties=[]);
+   while(list.length<materials.length)list.push({name:materials[list.length].name||'Material '+(list.length+1),shader:'VRM/MToon',renderQueue:2000,floatProperties:{_ShadeToony:.9,_ShadeShift:0},vectorProperties:{_Color:[1,1,1,1],_ShadeColor:[.5,.5,.5,1]},textureProperties:{}});
+   const prop=list[selected];prop.shader='VRM/MToon';prop.renderQueue=prop.renderQueue||2000;
+   prop.floatProperties=prop.floatProperties||{};prop.vectorProperties=prop.vectorProperties||{};prop.textureProperties=prop.textureProperties||{};
+   prop.floatProperties._ShadeToony=Number($('toony').value);prop.floatProperties._ShadeShift=Number($('shift').value);
+   prop.vectorProperties._Color=[...hexToFactor($('color').value),Number($('alpha').value)];
+   prop.vectorProperties._ShadeColor=[...hexToFactor($('shadeColor').value),1];
+  }
  }
  if(!Object.keys(m.extensions).length)delete m.extensions;
- refreshPreview().then(()=>setStatus('Material mode updated.','ok')).catch(e=>setStatus('Preview refresh failed: '+e.message,'error'));
+ refreshPreview().then(()=>{loadControls();setStatus('Material mode updated for VRM '+version+'.','ok');}).catch(e=>setStatus('Preview refresh failed: '+e.message,'error'));
 };
 $('export').onclick=()=>{try{const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=currentFileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);setStatus('Exported '+currentFileName+'. Test it in your target app.','ok');}catch(e){setStatus('Export failed: '+e.message,'error');}};
 $('resetView').onclick=()=>{if(!currentGltf)return;const box=new THREE.Box3().setFromObject(currentGltf.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),max=Math.max(size.x,size.y,size.z)||2;controls.target.copy(center);camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);controls.update();};
