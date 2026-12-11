@@ -37,7 +37,7 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <section class="panel">
 <h2>Model Preview</h2>
 <div class="viewer" id="viewer"><canvas id="view"></canvas><div class="drop"><div><strong>Open a VRM model</strong>Choose a .vrm file to preview and edit materials<br><span class="small">Your model stays in this browser; it is not uploaded.</span></div></div></div>
-<div class="toolbar"><label class="filebtn"><input id="modelFile" type="file" accept=".vrm,model/gltf-binary">Open VRM</label><button id="convertAllUnlit" disabled>✦ Convert ALL Meshes → Unlit</button><button id="resetView" class="secondary" disabled>Reset view</button><button id="export" disabled>Export VRM</button></div>
+<div class="toolbar"><span id="previewStatus" class="small" style="align-self:center">Preview: ON</span><button id="togglePreview" class="secondary" type="button">Disable Preview</button><label class="filebtn"><input id="modelFile" type="file" accept=".vrm,model/gltf-binary">Open VRM</label><button id="convertAllUnlit" disabled>✦ Convert ALL Meshes → Unlit</button><button id="resetView" class="secondary" disabled>Reset view</button><button id="export" disabled>Export VRM</button></div>
 
 </section>
 <div class="right">
@@ -109,9 +109,20 @@ let meshObjects=[], texturePreviewUrl=null, selectedTexture=-1, visibilitySnapsh
 const clock = new THREE.Clock();
 let renderFrame=0;
 const LOW_POWER=true;
+const PREVIEW_AUTO_OFF_BYTES=60*1024*1024;
+let previewEnabled=true, previewAutoDisabled=false;
+function setPreviewEnabled(enabled,auto=false){
+ previewEnabled=!!enabled;previewAutoDisabled=!previewEnabled&&!!auto;
+ $('togglePreview').textContent=previewEnabled?'Disable Preview':'Enable Preview';
+ $('togglePreview').className=previewEnabled?'secondary':'ghost';
+ $('previewStatus').textContent=previewEnabled?'Preview: ON':(previewAutoDisabled?'Preview: AUTO OFF (60 MB+)':'Preview: OFF');
+ $('previewStatus').title=previewAutoDisabled?'Preview was disabled automatically because the selected VRM is 60 MB or larger.':'Preview rendering can be re-enabled at any time.';
+ if(!previewEnabled)renderer.clear();
+}
+$('togglePreview').addEventListener('click',()=>setPreviewEnabled(!previewEnabled,false));
 function resize(){const w=canvas.clientWidth||640,h=canvas.clientHeight||480;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 new ResizeObserver(resize).observe(canvas.parentElement);
-function tick(){requestAnimationFrame(tick);controls.update();if(currentVrm)currentVrm.update(clock.getDelta());if(!LOW_POWER||(++renderFrame%2===0))renderer.render(scene,camera)}tick();
+function tick(){requestAnimationFrame(tick);if(!previewEnabled)return;controls.update();if(currentVrm)currentVrm.update(clock.getDelta());if(!LOW_POWER||(++renderFrame%2===0))renderer.render(scene,camera)}tick();
 
 function setStatus(message,type=''){ $('status').textContent=message; $('status').className='status '+type; }
 function parseGlb(buffer){
@@ -298,8 +309,8 @@ async function refreshPreview(){
  }catch(e){URL.revokeObjectURL(url);throw e;}
 }
 $('modelFile').addEventListener('change',async e=>{
- const f=e.target.files?.[0];if(!f)return;setStatus('Loading model…');
- try{const state=parseGlb(await f.arrayBuffer());const version=detectVersion(state.json);if(version==='Unknown')throw Error('This file does not contain a recognized VRM 0.x or VRM 1.0 extension.');glbState=state;materials=state.json.materials||[];selected=0;currentFileName=f.name.replace(/\.vrm$/i,'')+'_edited.vrm';await refreshPreview();setStatus('Loaded '+f.name+' · VRM '+version+' · '+materials.length+' materials','ok');}
+ const f=e.target.files?.[0];if(!f)return;setPreviewEnabled(f.size<PREVIEW_AUTO_OFF_BYTES,false);if(f.size>=PREVIEW_AUTO_OFF_BYTES)setPreviewEnabled(false,true);setStatus(f.size>=PREVIEW_AUTO_OFF_BYTES?'Large model detected ('+(f.size/1048576).toFixed(1)+' MB). Preview auto-disabled; loading materials…':'Loading model…');
+ try{const state=parseGlb(await f.arrayBuffer());const version=detectVersion(state.json);if(version==='Unknown')throw Error('This file does not contain a recognized VRM 0.x or VRM 1.0 extension.');glbState=state;materials=state.json.materials||[];selected=0;currentFileName=f.name.replace(/\.vrm$/i,'')+'_edited.vrm';await refreshPreview();setStatus('Loaded '+f.name+' · VRM '+version+' · '+materials.length+' materials'+(previewAutoDisabled?' · Preview auto-disabled to reduce GPU load':''),'ok');}
  catch(err){console.error(err);setStatus(err.message||'Could not load this VRM.','error');}
 });
 $('color').addEventListener('input',()=>{$('hex').value=$('color').value.slice(1).toUpperCase();});
