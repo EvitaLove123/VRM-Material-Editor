@@ -117,9 +117,15 @@ function setPreviewEnabled(enabled,auto=false){
  $('togglePreview').className=previewEnabled?'secondary':'ghost';
  $('previewStatus').textContent=previewEnabled?'Preview: ON':(previewAutoDisabled?'Preview: AUTO OFF (60 MB+)':'Preview: OFF');
  $('previewStatus').title=previewAutoDisabled?'Preview was disabled automatically because the selected VRM is 60 MB or larger.':'Preview rendering can be re-enabled at any time.';
- if(!previewEnabled)renderer.clear();
+ if(!previewEnabled){
+  if(currentGltf?.scene){scene.remove(currentGltf.scene);currentGltf.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
+  currentGltf=null;currentVrm=null;materialDeps=[];renderer.clear();$('viewer').classList.remove('loaded');
+ }
 }
-$('togglePreview').addEventListener('click',()=>setPreviewEnabled(!previewEnabled,false));
+$('togglePreview').addEventListener('click',async()=>{
+ setPreviewEnabled(!previewEnabled,false);
+ if(previewEnabled&&glbState){try{await refreshPreview();setStatus('3D Preview enabled.','ok');}catch(e){setStatus('Preview could not be enabled: '+e.message,'error');}}
+});
 function resize(){const w=canvas.clientWidth||640,h=canvas.clientHeight||480;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
 new ResizeObserver(resize).observe(canvas.parentElement);
 function tick(){requestAnimationFrame(tick);if(!previewEnabled)return;controls.update();if(currentVrm)currentVrm.update(clock.getDelta());if(!LOW_POWER||(++renderFrame%2===0))renderer.render(scene,camera)}tick();
@@ -297,6 +303,11 @@ function syncPreview(){
 }
 function addExtUsed(name){glbState.json.extensionsUsed=glbState.json.extensionsUsed||[];if(!glbState.json.extensionsUsed.includes(name))glbState.json.extensionsUsed.push(name);}
 async function refreshPreview(){
+ if(!previewEnabled){
+  $('viewer').classList.remove('loaded');$('export').disabled=false;$('apply').disabled=false;$('applyShader').disabled=false;$('convertAllUnlit').disabled=false;$('resetView').disabled=true;
+  materialDeps=[];renderMaterialButtons();loadTexturePicker();loadControls();
+  return;
+ }
  const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);
  const loader=new GLTFLoader();loader.register(parser=>new VRMLoaderPlugin(parser,{mtoonMaterialPlugin:new MToonMaterialLoaderPlugin(parser)}));
  try{
@@ -310,7 +321,7 @@ async function refreshPreview(){
 }
 $('modelFile').addEventListener('change',async e=>{
  const f=e.target.files?.[0];if(!f)return;setPreviewEnabled(f.size<PREVIEW_AUTO_OFF_BYTES,false);if(f.size>=PREVIEW_AUTO_OFF_BYTES)setPreviewEnabled(false,true);setStatus(f.size>=PREVIEW_AUTO_OFF_BYTES?'Large model detected ('+(f.size/1048576).toFixed(1)+' MB). Preview auto-disabled; loading materials…':'Loading model…');
- try{const state=parseGlb(await f.arrayBuffer());const version=detectVersion(state.json);if(version==='Unknown')throw Error('This file does not contain a recognized VRM 0.x or VRM 1.0 extension.');glbState=state;materials=state.json.materials||[];selected=0;currentFileName=f.name.replace(/\.vrm$/i,'')+'_edited.vrm';await refreshPreview();setStatus('Loaded '+f.name+' · VRM '+version+' · '+materials.length+' materials'+(previewAutoDisabled?' · Preview auto-disabled to reduce GPU load':''),'ok');}
+ try{const state=parseGlb(await f.arrayBuffer());const version=detectVersion(state.json);if(version==='Unknown')throw Error('This file does not contain a recognized VRM 0.x or VRM 1.0 extension.');glbState=state;materials=state.json.materials||[];selected=0;currentFileName=f.name.replace(/\.vrm$/i,'')+'_edited.vrm';await refreshPreview();setStatus('Loaded '+f.name+' · VRM '+version+' · '+materials.length+' materials'+(previewAutoDisabled?' · Preview AUTO OFF: file is 60 MB or larger; 3D loading skipped':''),'ok');}
  catch(err){console.error(err);setStatus(err.message||'Could not load this VRM.','error');}
 });
 $('color').addEventListener('input',()=>{$('hex').value=$('color').value.slice(1).toUpperCase();});
