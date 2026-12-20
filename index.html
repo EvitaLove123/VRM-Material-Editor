@@ -331,12 +331,45 @@ $('shift').addEventListener('input',()=>{$('shiftVal').textContent=Number($('shi
 $('toony').addEventListener('input',()=>{$('toonyVal').textContent=Number($('toony').value).toFixed(2)});
 $('removeTexture').onclick=()=>{const m=getMat();if(!m)return;if(m.pbrMetallicRoughness)delete m.pbrMetallicRoughness.baseColorTexture;loadControls();setStatus('Base color texture reference removed. Original image data is kept in the file.','ok');};
 async function appendImage(file){
- const bytes=new Uint8Array(await file.arrayBuffer());const state=glbState;const pad=(4-state.bin.length%4)%4;const offset=state.bin.length;const combined=new Uint8Array(offset+pad+bytes.length);combined.set(state.bin);combined.set(bytes,offset+pad);state.bin=combined;
- state.json.bufferViews=state.json.bufferViews||[];const view=state.json.bufferViews.length;state.json.bufferViews.push({buffer:0,byteOffset:offset+pad,byteLength:bytes.length});
- state.json.images=state.json.images||[];const image=state.json.images.length;state.json.images.push({name:file.name,bufferView:view,mimeType:file.type||'image/png'});
- state.json.samplers=state.json.samplers||[];let sampler=state.json.samplers.findIndex(s=>s.magFilter===9729&&s.minFilter===9987&&s.wrapS===10497&&s.wrapT===10497);if(sampler<0){sampler=state.json.samplers.length;state.json.samplers.push({magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497});}
- state.json.textures=state.json.textures||[];const tex=state.json.textures.length;state.json.textures.push({sampler,source:image});
- state.json.buffers[0].byteLength=state.bin.length;return tex;
+ const state=glbState;
+ if(!state?.json||!state.bin)throw Error('No VRM is loaded.');
+ let mimeType=file.type||'';
+ if(!['image/png','image/jpeg'].includes(mimeType)){
+  if(mimeType!=='image/webp')throw Error('Use PNG, JPG or WebP.');
+  const bitmap=await decodeImageBlob(file);
+  try{
+   const c=document.createElement('canvas');c.width=bitmap.width||bitmap.naturalWidth;c.height=bitmap.height||bitmap.naturalHeight;
+   const ctx=c.getContext('2d');if(!ctx)throw Error('Image conversion is unavailable.');
+   ctx.drawImage(bitmap,0,0);
+   const png=await new Promise(resolve=>c.toBlob(resolve,'image/png'));
+   if(!png)throw Error('Could not convert WebP texture to PNG.');
+   file=new File([png],file.name.replace(/\.webp$/i,'.png'),{type:'image/png'});
+   mimeType='image/png';
+  }finally{bitmap.close?.();}
+ }
+ // GLB BIN chunks are padded to four bytes; use the declared buffer length
+ // as the true end before appending the next image.
+ const declared=state.json.buffers?.[0]?.byteLength;
+ if(Number.isInteger(declared)&&declared>=0&&declared<=state.bin.length&&declared<state.bin.length)state.bin=state.bin.slice(0,declared);
+ const bytes=new Uint8Array(await file.arrayBuffer());
+ if(!bytes.length)throw Error('The selected texture file is empty.');
+ const pad=(4-state.bin.length%4)%4,offset=state.bin.length+pad;
+ const combined=new Uint8Array(offset+bytes.length);combined.set(state.bin);combined.set(bytes,offset);state.bin=combined;
+ state.json.bufferViews=state.json.bufferViews||[];
+ const view=state.json.bufferViews.length;
+ state.json.bufferViews.push({buffer:0,byteOffset:offset,byteLength:bytes.length});
+ state.json.images=state.json.images||[];
+ const image=state.json.images.length;
+ state.json.images.push({name:file.name,bufferView:view,mimeType});
+ state.json.samplers=state.json.samplers||[];
+ let sampler=state.json.samplers.findIndex(s=>s.magFilter===9729&&s.minFilter===9987&&s.wrapS===10497&&s.wrapT===10497);
+ if(sampler<0){sampler=state.json.samplers.length;state.json.samplers.push({magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497});}
+ state.json.textures=state.json.textures||[];
+ const tex=state.json.textures.length;state.json.textures.push({sampler,source:image});
+ state.json.buffers=state.json.buffers||[{byteLength:0}];
+ if(!state.json.buffers[0])state.json.buffers[0]={byteLength:0};
+ state.json.buffers[0].byteLength=state.bin.length;
+ return tex;
 }
 async function attachTexture(file,slot){const index=await appendImage(file);const m=getMat();if(slot==='emission'){m.emissiveTexture={index,texCoord:0};m.emissiveFactor=[1,1,1];}else if(slot==='matcap'){if(detectVersion(glbState.json)!=='0.x')throw Error('Matcap Sphere Add is available only for VRM 0.x.');const vrm=glbState.json.extensions?.VRM;if(!vrm)throw Error('VRM extension missing.');vrm.materialProperties=vrm.materialProperties||[];while(vrm.materialProperties.length<materials.length)vrm.materialProperties.push({name:materials[vrm.materialProperties.length].name||'Material',shader:'VRM/MToon',renderQueue:2000,floatProperties:{},vectorProperties:{},textureProperties:{}});const prop=vrm.materialProperties[selected];prop.shader='VRM/MToon';prop.textureProperties=prop.textureProperties||{};prop.textureProperties._SphereAdd=index;prop.floatProperties=prop.floatProperties||{};prop.floatProperties._SphereAddAmount=Number($('matcapIntensity').value);}await refreshPreview();}
 $('emissionFile').addEventListener('change',async e=>{const f=e.target.files?.[0];if(f&&getMat())try{await attachTexture(f,'emission');loadControls();setStatus('Emission texture assigned.','ok');}catch(err){setStatus(err.message,'error');}e.target.value='';});
@@ -453,7 +486,25 @@ $('applyShader').onclick=()=>{
  if(!Object.keys(m.extensions).length)delete m.extensions;
  refreshPreview().then(()=>{loadControls();setStatus('Material mode updated for VRM '+version+'.','ok');}).catch(e=>setStatus('Preview refresh failed: '+e.message,'error'));
 };
-$('export').onclick=()=>{try{const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=currentFileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);setStatus('Exported '+currentFileName+'. Test it in your target app.','ok');}catch(e){setStatus('Export failed: '+e.message,'error');}};
+function validateTexturePackage(state){
+ const j=state?.json;if(!j)throw Error('No model data to export.');
+ const images=j.images||[],textures=j.textures||[],views=j.bufferViews||[];
+ for(let i=0;i<images.length;i++){
+  const image=images[i];
+  if(Number.isInteger(image.bufferView)){
+   const view=views[image.bufferView];
+   if(!view)throw Error('Texture image '+(i+1)+' points to a missing bufferView.');
+   if(view.buffer!==0)throw Error('Texture image '+(i+1)+' uses an unsupported buffer.');
+   const start=view.byteOffset||0,end=start+view.byteLength;
+   if(!Number.isInteger(view.byteLength)||start<0||end>state.bin.length)throw Error('Texture image '+(i+1)+' is not fully embedded in the VRM.');
+  }else if(!image.uri)throw Error('Texture image '+(i+1)+' has no embedded data or URI.');
+ }
+ for(let i=0;i<textures.length;i++){
+  const source=textures[i].source;
+  if(!Number.isInteger(source)||!images[source])throw Error('Texture '+(i+1)+' points to a missing image.');
+ }
+}
+$('export').onclick=()=>{try{validateTexturePackage(glbState);const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=currentFileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);setStatus('Exported '+currentFileName+'. Embedded texture references checked.','ok');}catch(e){setStatus('Export failed: '+e.message,'error');}};
 $('resetView').onclick=()=>{if(!currentGltf)return;const box=new THREE.Box3().setFromObject(currentGltf.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),max=Math.max(size.x,size.y,size.z)||2;controls.target.copy(center);camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);controls.update();};
 
 </script>
