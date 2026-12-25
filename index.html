@@ -302,6 +302,34 @@ function syncPreview(){
  mat.needsUpdate=true;
 }
 function addExtUsed(name){glbState.json.extensionsUsed=glbState.json.extensionsUsed||[];if(!glbState.json.extensionsUsed.includes(name))glbState.json.extensionsUsed.push(name);}
+function getSafeModelBounds(root){
+ const bounds=new THREE.Box3();
+ if(!root||typeof root.traverse!=='function')return bounds;
+ try{root.updateMatrixWorld(true);}catch(error){console.warn('Could not update all model world matrices:',error);}
+ root.traverse(object=>{
+  if(!object||!object.isMesh||!object.geometry)return;
+  const geometry=object.geometry;
+  if(!object.matrixWorld||!object.matrixWorld.isMatrix4)return;
+  try{
+   if(!geometry.boundingBox)geometry.computeBoundingBox();
+   if(geometry.boundingBox&&!geometry.boundingBox.isEmpty()){
+    const meshBounds=geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
+    if(!meshBounds.isEmpty())bounds.union(meshBounds);
+   }
+  }catch(error){console.warn('Skipped mesh with invalid bounds:',object.name||object.uuid,error);}
+ });
+ return bounds;
+}
+function getSafeViewFrame(root){
+ const bounds=getSafeModelBounds(root);
+ if(bounds.isEmpty()){
+  return {center:new THREE.Vector3(0,1,0),max:2};
+ }
+ const size=bounds.getSize(new THREE.Vector3());
+ const center=bounds.getCenter(new THREE.Vector3());
+ const max=Math.max(size.x,size.y,size.z);
+ return {center,max:Number.isFinite(max)&&max>0?max:2};
+}
 async function refreshPreview(){
  if(!previewEnabled){
   $('viewer').classList.remove('loaded');$('export').disabled=false;$('apply').disabled=false;$('applyShader').disabled=false;$('convertAllUnlit').disabled=false;$('resetView').disabled=true;
@@ -315,7 +343,7 @@ async function refreshPreview(){
  if(currentGltf?.scene){currentGltf.scene.traverse(o=>{if(o.geometry)o.geometry.dispose();});}
   currentGltf=gltf;currentVrm=gltf.userData.vrm||null;scene.add(gltf.scene);materialDeps=await gltf.parser.getDependencies('material');
   $('viewer').classList.add('loaded');$('export').disabled=false;$('apply').disabled=false;$('applyShader').disabled=false;$('convertAllUnlit').disabled=false;$('resetView').disabled=false;
-  const box=new THREE.Box3().setFromObject(gltf.scene);const size=box.getSize(new THREE.Vector3());const center=box.getCenter(new THREE.Vector3());controls.target.copy(center);const max=Math.max(size.x,size.y,size.z)||2;camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);camera.near=max/100;camera.far=max*100;camera.updateProjectionMatrix();controls.update();
+  const frame=getSafeViewFrame(gltf.scene);const center=frame.center;const max=frame.max;controls.target.copy(center);camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);camera.near=Math.max(max/100,.01);camera.far=Math.max(max*100,100);camera.updateProjectionMatrix();controls.update();
   renderMaterialButtons();collectMeshes();loadTexturePicker();loadControls();syncPreview();URL.revokeObjectURL(url);
  }catch(e){URL.revokeObjectURL(url);throw e;}
 }
@@ -505,7 +533,7 @@ function validateTexturePackage(state){
  }
 }
 $('export').onclick=()=>{try{validateTexturePackage(glbState);const blob=new Blob([buildGlb(glbState)],{type:'model/gltf-binary'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=currentFileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);setStatus('Exported '+currentFileName+'. Embedded texture references checked.','ok');}catch(e){setStatus('Export failed: '+e.message,'error');}};
-$('resetView').onclick=()=>{if(!currentGltf)return;const box=new THREE.Box3().setFromObject(currentGltf.scene),size=box.getSize(new THREE.Vector3()),center=box.getCenter(new THREE.Vector3()),max=Math.max(size.x,size.y,size.z)||2;controls.target.copy(center);camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);controls.update();};
+$('resetView').onclick=()=>{if(!currentGltf?.scene)return;const frame=getSafeViewFrame(currentGltf.scene),center=frame.center,max=frame.max;controls.target.copy(center);camera.position.set(center.x,center.y+max*.12,center.z+max*2.2);camera.near=Math.max(max/100,.01);camera.far=Math.max(max*100,100);camera.updateProjectionMatrix();controls.update();};
 
 </script>
 </body>
