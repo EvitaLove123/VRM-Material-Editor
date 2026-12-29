@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#f7f9fc">
-<title>Aster VRM Material Editor</title>
+<title>VRM Material Editor</title>
 <style>
 :root{color-scheme:light;--bg:#f5f7fb;--panel:#fff;--line:#e4e9f1;--ink:#202938;--muted:#718096;--blue:#5578d9;--blue2:#edf2ff;--danger:#c94b58}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
@@ -32,7 +32,7 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 </script>
 </head>
 <body>
-<header><div><div class="brand">✦ Aster <span>VRM Material Editor</span></div><div class="sub">Browser-based · VRM 0.x / 1.0 · Android friendly</div></div><div class="small">v0.4 · VRM 0.x / 1.0 · Emi / Mask / Low-Lag</div></header>
+<header><div><div class="brand"><span>VRM Material Editor</span></div><div class="sub">Browser-based · VRM 0.x / 1.0 · Android friendly</div></div><div class="small">v0.4 · VRM 0.x / 1.0 · Emi / Mask / Low-Lag</div></header>
 <main>
 <section class="panel">
 <h2>Model Preview</h2>
@@ -67,7 +67,14 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 <div class="row"><label>Shading shift</label><input id="shift" type="range" min="-1" max="1" step=".01" value="0"><span id="shiftVal" class="small">0.00</span></div>
 <div class="row"><label>Shading toony</label><input id="toony" type="range" min="0" max="1" step=".01" value=".9"><span id="toonyVal" class="small">0.90</span></div>
 <hr style="border:0;border-top:1px solid var(--line);margin:15px 0">
-<div class="section-title">Emission · Emi</div>
+<div class="section-title">Outline</div>
+<div class="row"><label>Outline mode</label><select id="outlineMode"><option value="none">None</option><option value="worldCoordinates">World coordinates</option><option value="screenCoordinates">Screen coordinates</option></select></div>
+<div class="row"><label>Outline width</label><input id="outlineWidth" type="range" min="0" max="0.05" step="0.001" value="0.005"><span id="outlineWidthVal" class="small">0.005</span></div>
+<div class="row"><label>Outline color</label><input id="outlineColor" type="color" value="#000000"></div>
+<div class="row"><label>Outline lighting mix</label><input id="outlineLighting" type="range" min="0" max="1" step="0.01" value="1"><span id="outlineLightingVal" class="small">1.00</span></div>
+<hr style="border:0;border-top:1px solid var(--line);margin:15px 0"><div class="section-title">Reference MToon Shading</div>
+<div class="row"><label>Reference material</label><select id="referenceMaterial"></select></div><div class="actions"><button id="applyReferenceShading" class="secondary" disabled>Apply Reference Shading</button></div><div class="small">Copies shade color, shading shift, toony, and outline settings from the selected MToon material.</div>
+<hr style="border:0;border-top:1px solid var(--line);margin:15px 0"><div class="section-title">Emission · Emi</div>
 <div class="row"><label>Emission color</label><input id="emissionColor" type="color" value="#000000"></div>
 <div class="row"><label>Emission intensity</label><input id="emissionIntensity" type="range" min="0" max="5" step=".05" value="0"><span id="emissionVal" class="small">0.00</span></div>
 <div class="row"><label>Emission map</label><span id="emissionName" class="small">No emission map</span></div>
@@ -82,7 +89,7 @@ button.secondary,.filebtn.secondary{background:var(--blue2);color:#3656b0}button
 </div></section>
 </div>
 </main>
-<div class="footer">Aster Workshop · Local browser editing. Export preserves the original GLB structure and existing VRM extensions where possible. Always test exported files in your target VRM app.</div>
+<div class="footer">VRM Material Editor · Local browser editing. Export preserves the original GLB structure and existing VRM extensions where possible. Always test exported files in your target VRM app.</div>
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -289,7 +296,9 @@ function loadControls(){
  const ext=m.extensions?.VRMC_materials_mtoon||{};
  const em=m.emissiveFactor||[0,0,0];$('emissionColor').value=hexFromFactor(em);$('emissionIntensity').value=Math.max(em[0],em[1],em[2]);$('emissionVal').textContent=Number($('emissionIntensity').value).toFixed(2);$('emissionName').textContent=Number.isInteger(m.emissiveTexture?.index)?'Emission texture '+(m.emissiveTexture.index+1):'No emission map';$('removeEmission').disabled=!Number.isInteger(m.emissiveTexture?.index);
  const mt=vrmProp.textureProperties?._SphereAdd;$('matcapName').textContent=Number.isInteger(mt)?'Texture '+(mt+1):'No Matcap';$('removeMatcap').disabled=!Number.isInteger(mt);$('matcapIntensity').value=vrmProp.floatProperties?._SphereAddAmount??1;$('matcapVal').textContent=Number($('matcapIntensity').value).toFixed(2);
- $('shadeColor').value=hexFromFactor(ext.shadeColorFactor||[.5,.5,.5]);$('shift').value=ext.shadingShiftFactor??0;$('toony').value=ext.shadingToonyFactor??.9;$('shiftVal').textContent=Number($('shift').value).toFixed(2);$('toonyVal').textContent=Number($('toony').value).toFixed(2);
+ $('shadeColor').value=hexFromFactor(ext.shadeColorFactor||vrmProp.vectorProperties?._ShadeColor||[.5,.5,.5]);$('shift').value=ext.shadingShiftFactor??vrmProp.floatProperties?._ShadeShift??0;$('toony').value=ext.shadingToonyFactor??vrmProp.floatProperties?._ShadeToony??.9;$('shiftVal').textContent=Number($('shift').value).toFixed(2);$('toonyVal').textContent=Number($('toony').value).toFixed(2);
+ const ref=$('referenceMaterial');ref.innerHTML='';materials.forEach((item,i)=>{const option=document.createElement('option');option.value=String(i);option.textContent=(i+1)+'. '+(item.name||'Material '+(i+1));ref.appendChild(option);});$('applyReferenceShading').disabled=!materials.length;
+ const om=ext.outlineWidthMode||(['none','worldCoordinates','screenCoordinates'][Math.max(0,Math.min(2,Number(vrmProp.floatProperties?._OutlineWidthMode)||0))]);$('outlineMode').value=om||'none';$('outlineWidth').value=ext.outlineWidthFactor??vrmProp.floatProperties?._OutlineWidth??.005;$('outlineWidthVal').textContent=Number($('outlineWidth').value).toFixed(3);$('outlineColor').value=hexFromFactor(ext.outlineColorFactor||vrmProp.vectorProperties?._OutlineColor||[0,0,0]);$('outlineLighting').value=ext.outlineLightingMixFactor??vrmProp.floatProperties?._OutlineLightingMix??1;$('outlineLightingVal').textContent=Number($('outlineLighting').value).toFixed(2);
  $('shader').value=m.extensions?.VRMC_materials_mtoon?'mtoon':m.extensions?.KHR_materials_unlit?'unlit':'standard';
  renderTexturePreview();
 }
@@ -357,6 +366,8 @@ $('hex').addEventListener('change',()=>{let h=$('hex').value.trim().replace('#',
 $('alpha').addEventListener('input',()=>{$('alphaVal').textContent=Number($('alpha').value).toFixed(2)});
 $('shift').addEventListener('input',()=>{$('shiftVal').textContent=Number($('shift').value).toFixed(2)});
 $('toony').addEventListener('input',()=>{$('toonyVal').textContent=Number($('toony').value).toFixed(2)});
+$('outlineWidth').addEventListener('input',()=>{$('outlineWidthVal').textContent=Number($('outlineWidth').value).toFixed(3)});$('outlineLighting').addEventListener('input',()=>{$('outlineLightingVal').textContent=Number($('outlineLighting').value).toFixed(2)});
+$('applyReferenceShading').onclick=()=>{const index=Number($('referenceMaterial').value),source=materials[index];if(!source)return;const ext=source.extensions?.VRMC_materials_mtoon||{},prop=glbState.json.extensions?.VRM?.materialProperties?.[index]||{},vf=prop.vectorProperties||{},ff=prop.floatProperties||{};$('shadeColor').value=hexFromFactor(ext.shadeColorFactor||vf._ShadeColor||[.5,.5,.5]);$('shift').value=ext.shadingShiftFactor??ff._ShadeShift??0;$('toony').value=ext.shadingToonyFactor??ff._ShadeToony??.9;$('outlineMode').value=ext.outlineWidthMode||(['none','worldCoordinates','screenCoordinates'][Math.max(0,Math.min(2,Number(ff._OutlineWidthMode)||0))]);$('outlineWidth').value=ext.outlineWidthFactor??ff._OutlineWidth??.005;$('outlineColor').value=hexFromFactor(ext.outlineColorFactor||vf._OutlineColor||[0,0,0]);$('outlineLighting').value=ext.outlineLightingMixFactor??ff._OutlineLightingMix??1;$('shiftVal').textContent=Number($('shift').value).toFixed(2);$('toonyVal').textContent=Number($('toony').value).toFixed(2);$('outlineWidthVal').textContent=Number($('outlineWidth').value).toFixed(3);$('outlineLightingVal').textContent=Number($('outlineLighting').value).toFixed(2);setStatus('Reference MToon shading copied. Press Apply changes to save it.','ok');};
 $('removeTexture').onclick=()=>{const m=getMat();if(!m)return;if(m.pbrMetallicRoughness)delete m.pbrMetallicRoughness.baseColorTexture;loadControls();setStatus('Base color texture reference removed. Original image data is kept in the file.','ok');};
 async function appendImage(file){
  const state=glbState;
@@ -410,7 +421,7 @@ $('textureFile').addEventListener('change',async e=>{const f=e.target.files?.[0]
 $('apply').onclick=()=>{
  const m=getMat();if(!m)return;const p=m.pbrMetallicRoughness||(m.pbrMetallicRoughness={});const c=hexToFactor($('color').value);p.baseColorFactor=[...c,Number($('alpha').value)];
  m.alphaMode=$('alphaMode').value;m.doubleSided=$('doubleSided').checked;if(m.alphaMode==='MASK')m.alphaCutoff=Math.max(0,Math.min(1,Number($('cutoff').value)||.5));else delete m.alphaCutoff;
- if(detectVersion(glbState.json)==='1.0'&&m.extensions?.VRMC_materials_mtoon){const ext=m.extensions.VRMC_materials_mtoon;ext.shadeColorFactor=hexToFactor($('shadeColor').value);ext.shadingShiftFactor=Number($('shift').value);ext.shadingToonyFactor=Number($('toony').value);}else if(detectVersion(glbState.json)==='0.x'){const prop=glbState.json.extensions?.VRM?.materialProperties?.[selected];if(prop?.shader==='VRM/MToon'){prop.vectorProperties=prop.vectorProperties||{};prop.floatProperties=prop.floatProperties||{};prop.vectorProperties._Color=[...c,Number($('alpha').value)];prop.vectorProperties._ShadeColor=[...hexToFactor($('shadeColor').value),1];prop.floatProperties._ShadeShift=Number($('shift').value);prop.floatProperties._ShadeToony=Number($('toony').value);}}
+ if(detectVersion(glbState.json)==='1.0'&&m.extensions?.VRMC_materials_mtoon){const ext=m.extensions.VRMC_materials_mtoon;ext.shadeColorFactor=hexToFactor($('shadeColor').value);ext.shadingShiftFactor=Number($('shift').value);ext.shadingToonyFactor=Number($('toony').value);}else if(detectVersion(glbState.json)==='0.x'){const prop=glbState.json.extensions?.VRM?.materialProperties?.[selected];if(prop?.shader==='VRM/MToon'){prop.vectorProperties=prop.vectorProperties||{};prop.floatProperties=prop.floatProperties||{};prop.vectorProperties._Color=[...c,Number($('alpha').value)];prop.vectorProperties._ShadeColor=[...hexToFactor($('shadeColor').value),1];prop.floatProperties._ShadeShift=Number($('shift').value);prop.floatProperties._ShadeToony=Number($('toony').value);prop.textureProperties=prop.textureProperties||{};const baseTex=m.pbrMetallicRoughness?.baseColorTexture?.index;if(Number.isInteger(baseTex))prop.textureProperties._MainTex=baseTex;else delete prop.textureProperties._MainTex;prop.floatProperties._OutlineWidthMode=$('outlineMode').value==='worldCoordinates'?1:$('outlineMode').value==='screenCoordinates'?2:0;prop.floatProperties._OutlineWidth=Number($('outlineWidth').value);prop.floatProperties._OutlineLightingMix=Number($('outlineLighting').value);prop.vectorProperties._OutlineColor=[...hexToFactor($('outlineColor').value),1];}}
  m.emissiveFactor=hexToFactor($('emissionColor').value).map(v=>v*Number($('emissionIntensity').value));if(Number.isInteger(m.emissiveTexture?.index))m.emissiveFactor=[1,1,1];
  const vrmProp=glbState.json.extensions?.VRM?.materialProperties?.[selected];if(vrmProp?.shader==='VRM/MToon'){vrmProp.floatProperties=vrmProp.floatProperties||{};vrmProp.vectorProperties=vrmProp.vectorProperties||{};vrmProp.textureProperties=vrmProp.textureProperties||{};vrmProp.floatProperties._SphereAddAmount=Number($('matcapIntensity').value);vrmProp.vectorProperties._EmissionColor=[...hexToFactor($('emissionColor').value),1];vrmProp.floatProperties._EmissionPower=Number($('emissionIntensity').value);if(Number.isInteger(m.emissiveTexture?.index))vrmProp.textureProperties._EmissionMap=m.emissiveTexture.index;else delete vrmProp.textureProperties._EmissionMap;}
  syncPreview();setStatus('Material changes applied. Export when ready.','ok');
@@ -497,7 +508,11 @@ $('applyShader').onclick=()=>{
     specVersion:'1.0',
     shadeColorFactor:[...hexToFactor($('shadeColor').value),1],
     shadingShiftFactor:Number($('shift').value),
-    shadingToonyFactor:Number($('toony').value)
+    shadingToonyFactor:Number($('toony').value),
+    outlineWidthMode:$('outlineMode').value,
+    outlineWidthFactor:Number($('outlineWidth').value),
+    outlineColorFactor:[...hexToFactor($('outlineColor').value),1],
+    outlineLightingMixFactor:Number($('outlineLighting').value)
    };
    addExtUsed('VRMC_materials_mtoon');
   }else{
